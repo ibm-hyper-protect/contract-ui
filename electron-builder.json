@@ -2,12 +2,10 @@
   "appId": "com.ibm.cc.contract-ui",
   "productName": "IBM Confidential Computing Contract UI",
   "asar": true,
-  "compression": "normal",
+  "compression": "maximum",
   "buildDependenciesFromSource": false,
   "npmRebuild": false,
-  "asarUnpack": [
-    "node_modules/sharp/**/*"
-  ],
+  "electronLanguages": ["en-US"],
   "artifactName": "ibm-cc-contract-ui-${version}-${os}-${arch}.${ext}",
   "directories": {
     "output": "dist-electron",
