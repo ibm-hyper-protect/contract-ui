@@ -1,3 +1,13 @@
+## [1.5.0](https://github.com/ibm-hyper-protect/contract-ui/compare/v1.4.0...v1.5.0) (2026-12-02)
+
+### Features
+
+* reduce app size ([f3e0e1b](https://github.com/ibm-hyper-protect/contract-ui/commit/f3e0e1b926ba92d25763a2f53309121d6d052f51))
+
+### Miscellaneous Chores
+
+* **deps:** update node.js to >=26.14.0 ([#187](https://github.com/ibm-hyper-protect/contract-ui/issues/187)) ([be11b5e](https://github.com/ibm-hyper-protect/contract-ui/commit/be11b5e2d9d75d3d222956313ebb68db399090bc))
+
 ## [1.4.0](https://github.com/ibm-hyper-protect/contract-ui/compare/v1.3.10...v1.4.0) (2026-12-02)
 
 ### Features
