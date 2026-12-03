@@ -1,3 +1,17 @@
+## [1.6.0](https://github.com/ibm-hyper-protect/contract-ui/compare/v1.5.0...v1.6.0) (2026-12-03)
+
+### Features
+
+* **assignments:** allow several users per role when creating a build ([#180](https://github.com/ibm-hyper-protect/contract-ui/issues/180)) ([836b266](https://github.com/ibm-hyper-protect/contract-ui/commit/836b2665aa1979736c5438bb932c1aee4f543ddc))
+
+### Bug Fixes
+
+* **builds:** resolve filter lock and creator name update in build table ([#185](https://github.com/ibm-hyper-protect/contract-ui/issues/185)) ([affbccf](https://github.com/ibm-hyper-protect/contract-ui/commit/affbccf0275789081ae49ab576cf51e509c6958f))
+
+### Miscellaneous Chores
+
+* **deps:** update devdependencies ([#188](https://github.com/ibm-hyper-protect/contract-ui/issues/188)) ([d53a4a7](https://github.com/ibm-hyper-protect/contract-ui/commit/d53a4a7161d8d0be48dfed5c5e58ec0524280820))
+
 ## [1.5.0](https://github.com/ibm-hyper-protect/contract-ui/compare/v1.4.0...v1.5.0) (2026-12-02)
 
 ### Features
