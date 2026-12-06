@@ -63,7 +63,7 @@
     "zustand": "^5.1.0"
   },
   "dependencies": {
-    "js-yaml": "^5.5.0"
+    "js-yaml": "^5.5.1"
   },
   "allowScripts": {
     "electron@44.7.2": true
