@@ -289,6 +289,56 @@ jobs:
           echo "Contents of dist-electron directory:"
           ls -la dist-electron/ || echo "No dist-electron directory found"
 
+      - name: Install Syft
+        uses: anchore/sbom-action/download-syft@v0.24.4
+
+      - name: Generate SBOMs for Linux packages
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for pkg in dist-electron/*.deb dist-electron/*.rpm; do
+            echo "Generating SBOM for $(basename "$pkg")"
+            syft "$pkg" --output "cyclonedx-json=${pkg}.sbom.cdx.json"
+          done
+
+      - name: Generate SBOMs for Windows packages
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for exe in dist-electron/*.exe; do
+            case "$exe" in
+              *-arm64.exe) dir="win-arm64-unpacked" ;;
+              *) dir="win-unpacked" ;;
+            esac
+            echo "Generating SBOM for $(basename "$exe") from dist-electron/$dir"
+            syft "dist-electron/$dir" --output "cyclonedx-json=${exe}.sbom.cdx.json"
+          done
+
+      - name: Generate SBOMs for macOS packages
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for zip in dist-electron/*.zip; do
+            echo "Generating SBOM for $(basename "$zip")"
+            tmpdir="$(mktemp -d)"
+            unzip -q "$zip" -d "$tmpdir"
+            syft "$tmpdir"/*.app --output "cyclonedx-json=${zip}.sbom.cdx.json"
+            rm -rf "$tmpdir"
+          done
+          for dmg in dist-electron/*.dmg; do
+            echo "Generating SBOM for $(basename "$dmg")"
+            mntdir="$(mktemp -d)"
+            hdiutil attach -nobrowse -readonly -mountpoint "$mntdir" "$dmg" -quiet
+            syft "$mntdir"/*.app --output "cyclonedx-json=${dmg}.sbom.cdx.json"
+            hdiutil detach "$mntdir" -quiet
+          done
+
       - name: Upload Linux artifacts to release
         if: matrix.platform == 'linux'
         uses: softprops/action-gh-release@v3
@@ -298,6 +348,7 @@ jobs:
             dist-electron/*.AppImage
             dist-electron/*.deb
             dist-electron/*.rpm
+            dist-electron/*.sbom.cdx.json
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -309,6 +360,7 @@ jobs:
           tag_name: ${{ needs.release.outputs.release_tag }}
           files: |
             dist-electron/*.exe
+            dist-electron/*.sbom.cdx.json
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -321,6 +373,7 @@ jobs:
           files: |
             dist-electron/*.dmg
             dist-electron/*.zip
+            dist-electron/*.sbom.cdx.json
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
