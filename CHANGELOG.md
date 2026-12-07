@@ -1,3 +1,13 @@
+## [1.6.1](https://github.com/ibm-hyper-protect/contract-ui/compare/v1.6.0...v1.6.1) (2026-12-07)
+
+### Bug Fixes
+
+* **deps:** update dependency js-yaml to ^5.5.1 ([#190](https://github.com/ibm-hyper-protect/contract-ui/issues/190)) ([d24a049](https://github.com/ibm-hyper-protect/contract-ui/commit/d24a04939537ea22b373c4493465c82f208d10d7))
+
+### Miscellaneous Chores
+
+* **deps:** update devdependencies ([#189](https://github.com/ibm-hyper-protect/contract-ui/issues/189)) ([5055fa1](https://github.com/ibm-hyper-protect/contract-ui/commit/5055fa14e06983b35d7b86924d2d181fb94e8ff6))
+
 ## [1.6.0](https://github.com/ibm-hyper-protect/contract-ui/compare/v1.5.0...v1.6.0) (2026-12-03)
 
 ### Features
