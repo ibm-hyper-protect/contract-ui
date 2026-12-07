@@ -1,3 +1,9 @@
+## [1.7.0](https://github.com/ibm-hyper-protect/contract-ui/compare/v1.6.1...v1.7.0) (2026-12-07)
+
+### Features
+
+* updated packages and added SBOM ([4e1153b](https://github.com/ibm-hyper-protect/contract-ui/commit/4e1153b10766624250f30e2139f470db6239d25c))
+
 ## [1.6.1](https://github.com/ibm-hyper-protect/contract-ui/compare/v1.6.0...v1.6.1) (2026-12-07)
 
 ### Bug Fixes
