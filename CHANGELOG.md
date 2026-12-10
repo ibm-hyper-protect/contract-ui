@@ -1,3 +1,15 @@
+## [1.7.1](https://github.com/ibm-hyper-protect/contract-ui/compare/v1.7.0...v1.7.1) (2026-12-10)
+
+### Bug Fixes
+
+* **deps:** update npm dependencies ([#193](https://github.com/ibm-hyper-protect/contract-ui/issues/193)) ([0489b4e](https://github.com/ibm-hyper-protect/contract-ui/commit/0489b4ec784e8863c8ed0829daf1589960ae9dc2))
+
+### Miscellaneous Chores
+
+* **deps:** update dependency electron to ^45.7.0 ([#194](https://github.com/ibm-hyper-protect/contract-ui/issues/194)) ([ca18e92](https://github.com/ibm-hyper-protect/contract-ui/commit/ca18e927aa38aa620a7cc45d62f24c367e144804))
+* **deps:** update devdependencies ([#192](https://github.com/ibm-hyper-protect/contract-ui/issues/192)) ([4170cf5](https://github.com/ibm-hyper-protect/contract-ui/commit/4170cf5ef06e3efce197dd8d60d63fbcdeba638c))
+* **deps:** update devdependencies to ^1.27.28 ([#191](https://github.com/ibm-hyper-protect/contract-ui/issues/191)) ([c744f40](https://github.com/ibm-hyper-protect/contract-ui/commit/c744f40aa23cb1fa29d028ba3ad8e97b0962be23))
+
 ## [1.7.0](https://github.com/ibm-hyper-protect/contract-ui/compare/v1.6.1...v1.7.0) (2026-12-07)
 
 ### Features
