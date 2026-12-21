@@ -19,7 +19,7 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { PERSONAS } from './store/mockData';
 import buildService from './services/buildService';
 import { useAuthStore } from './store/authStore';
-import { useThemeStore } from './store/themeStore';
+import { themeStorageKey, useThemeStore } from './store/themeStore';
 import { useConfigStore } from './store/configStore';
 import apiClient from './services/apiClient';
 import userKeyService from './services/userKeyService';
@@ -296,8 +296,10 @@ function App() {
     useAuthStore.getState().clearAuth();
     apiClient.clearAuthToken();
 
-    // Clear all storage
+    // The theme is a device preference and also applies to the signed-out screen.
+    const savedTheme = localStorage.getItem(themeStorageKey);
     localStorage.clear();
+    if (savedTheme !== null) localStorage.setItem(themeStorageKey, savedTheme);
     sessionStorage.clear();
 
     resetAuthState();
@@ -480,7 +482,7 @@ function App() {
 
   if (isBooting) {
     return (
-      <Theme theme="g100">
+      <Theme theme={theme}>
         <div className="app-boot-screen">
           <h1 className="app-boot-screen__title">IBM <br /> Confidential Computing Contract UI</h1>
           <div className="app-boot-screen__progress">

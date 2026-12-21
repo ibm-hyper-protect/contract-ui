@@ -33,7 +33,7 @@ Manage up to five active identity keys per account, identify this device’s sig
 
 ### User Interface
 - **IBM Carbon Design System**: Modern, accessible UI built with Carbon React components
-- **Dark/Light Theme**: Theme switching support
+- **Dark/Light Theme** — Switch themes from the login footer or the app navigation. The choice is saved on the device.
 - **Keyboard Shortcuts**: Comprehensive keyboard navigation
 - **Command Palette**: Quick access to application features
 - **Responsive Design**: Optimized for desktop environments
