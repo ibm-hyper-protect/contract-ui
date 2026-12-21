@@ -1,0 +1,242 @@
+/*
+Copyright (c) 2026 IBM Corp.
+All rights reserved.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+@use '@carbon/styles/scss/spacing' as spacing;
+@use '@carbon/styles/scss/type' as type;
+
+.login-theme {
+  .desktop-titlebar {
+    border-block-end-color: var(--cds-border-subtle-01);
+    background: var(--cds-background);
+  }
+
+  .desktop-titlebar__title,
+  .desktop-window-btn {
+    color: var(--cds-text-primary);
+  }
+
+  .desktop-titlebar__title-button:hover,
+  .desktop-window-btn:hover {
+    background: var(--cds-layer-hover-01);
+  }
+
+  .desktop-window-btn--close:hover {
+    background: var(--cds-button-danger-primary);
+    color: var(--cds-text-on-color);
+  }
+}
+
+.login-page {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-block-size: 100dvh;
+  padding-block-start: var(--desktop-titlebar-height);
+  background: var(--cds-background);
+  color: var(--cds-text-primary);
+}
+
+.login-sign-in {
+  display: grid;
+  place-items: center;
+  min-inline-size: 0;
+  padding: clamp(1.5rem, 5vh, 3rem) spacing.$spacing-05;
+}
+
+.login-sign-in__content {
+  inline-size: min(100%, 25rem);
+}
+
+.login-sign-in__header {
+  display: flex;
+  align-items: center;
+  gap: spacing.$spacing-04;
+  margin-block-end: spacing.$spacing-07;
+
+  img {
+    flex-shrink: 0;
+  }
+
+  h1 {
+    @include type.type-style('productive-heading-05');
+  }
+
+  p {
+    @include type.type-style('body-01');
+    margin-block-start: spacing.$spacing-02;
+    color: var(--cds-text-secondary);
+  }
+}
+
+.login-form {
+  display: grid;
+  gap: spacing.$spacing-05;
+
+  .cds--inline-notification {
+    inline-size: 100%;
+    max-inline-size: none;
+  }
+}
+
+.login-form__actions {
+  display: grid;
+  gap: spacing.$spacing-03;
+
+  .cds--btn {
+    inline-size: 100%;
+    max-inline-size: none;
+  }
+}
+
+.login-form__status,
+.login-form__help {
+  @include type.type-style('body-compact-01');
+  color: var(--cds-text-secondary);
+}
+
+.login-server {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: spacing.$spacing-02;
+  margin-block-start: spacing.$spacing-06;
+  padding-block-start: spacing.$spacing-05;
+  border-block-start: 1px solid var(--cds-border-subtle-01);
+}
+
+.login-server__heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: spacing.$spacing-03;
+
+  h2 {
+    @include type.type-style('heading-compact-01');
+  }
+
+  .cds--tag {
+    margin: 0;
+  }
+}
+
+.login-server__address {
+  @include type.type-style('code-01');
+  margin-block-start: spacing.$spacing-03;
+  overflow-wrap: anywhere;
+}
+
+.login-server__version {
+  @include type.type-style('label-01');
+  margin-block-start: spacing.$spacing-02;
+  color: var(--cds-text-secondary);
+}
+
+.login-server__actions {
+  display: flex;
+  align-items: center;
+}
+
+.login-footer,
+.login-links,
+.login-footer__settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: spacing.$spacing-03 spacing.$spacing-05;
+}
+
+.login-footer {
+  @include type.type-style('label-01');
+  justify-content: space-between;
+  padding: spacing.$spacing-03 clamp(1rem, 4vw, 2rem);
+  border-block-start: 1px solid var(--cds-border-subtle-01);
+  color: var(--cds-text-secondary);
+
+  .cds--link {
+    font-size: inherit;
+  }
+}
+
+.login-server-modal {
+  display: grid;
+  gap: spacing.$spacing-05;
+
+  .cds--inline-notification {
+    max-inline-size: none;
+  }
+}
+
+.login-server-modal__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: spacing.$spacing-03;
+
+  .cds--inline-loading {
+    min-block-size: 2rem;
+    inline-size: auto;
+  }
+}
+
+.login-server-modal__details {
+  @include type.type-style('body-01');
+  color: var(--cds-text-secondary);
+
+  summary {
+    cursor: pointer;
+  }
+
+  pre {
+    @include type.type-style('code-01');
+    max-block-size: 9rem;
+    margin-block-start: spacing.$spacing-03;
+    padding: spacing.$spacing-04;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    background: var(--cds-layer-02);
+  }
+}
+
+@media (max-width: 32rem) {
+  .login-theme {
+    .desktop-titlebar__brand {
+      display: none;
+    }
+
+    .desktop-titlebar__center {
+      position: static;
+      min-inline-size: 0;
+      transform: none;
+    }
+
+    .desktop-titlebar__title-button {
+      min-inline-size: 0;
+    }
+
+    .desktop-titlebar__title {
+      display: block;
+    }
+  }
+
+  .login-footer {
+    row-gap: spacing.$spacing-04;
+  }
+
+  .login-links {
+    min-block-size: 2rem;
+  }
+}

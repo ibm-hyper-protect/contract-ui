@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
+export const themeStorageKey = 'ccrt-theme-storage';
+
 export const useThemeStore = create(
   persist(
     (set) => ({
@@ -11,7 +13,7 @@ export const useThemeStore = create(
       }))
     }),
     {
-      name: 'ccrt-theme-storage'
+      name: themeStorageKey
     }
   )
 );

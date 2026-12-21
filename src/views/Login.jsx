@@ -1,837 +1,424 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import LoadingState from '../components/LoadingState';
-import PageHeader from '../components/PageHeader';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Form,
-  TextInput,
-  PasswordInput,
   Button,
-  Theme,
-  InlineNotification,
-  Tile,
   Checkbox,
+  Form,
+  InlineLoading,
+  InlineNotification,
+  Link,
+  Modal,
+  PasswordInput,
   Tag,
-  Modal
+  TextInput,
+  Theme,
 } from '@carbon/react';
-import { LogoGithub, Document, WarningAlt, Settings, CheckmarkFilled, ErrorFilled, Renew } from '@carbon/icons-react';
+import { ArrowRight, Asleep, CheckmarkFilled, ErrorFilled, Launch, Light, Renew } from '@carbon/icons-react';
+import { version } from '../../package.json';
+import hyperProtectLogo from '../assets/CloudHyperProtect.svg';
+import DesktopTitleBar from '../components/DesktopTitleBar';
+import apiClient from '../services/apiClient';
+import authService from '../services/authService';
 import { useAuthStore } from '../store/authStore';
 import { useConfigStore } from '../store/configStore';
-import authService from '../services/authService';
-import apiClient from '../services/apiClient';
-import HyperProtectIcon from '../components/HyperProtectIcon';
-import DesktopTitleBar from '../components/DesktopTitleBar';
+import { useThemeStore } from '../store/themeStore';
 import { getPrimaryRole } from '../utils/roles';
 import { validateEmail } from '../utils/validators';
 
+const defaultServerUrl = 'http://localhost:8080';
+const repositoryUrl = 'https://github.com/ibm-hyper-protect/contract-ui';
+const normalizeServerUrl = (value) => value.trim().replace(/\/+$/, '');
+
+function serverUrlError(value) {
+  if (!value) return 'Enter a server URL.';
+  try {
+    const { protocol } = new URL(value);
+    return ['http:', 'https:'].includes(protocol) ? '' : 'Use an HTTP or HTTPS URL.';
+  } catch {
+    return 'Enter a valid server URL, such as http://localhost:8080.';
+  }
+}
+
+function extractServerVersion(payload) {
+  const values = [payload?.version, payload?.backend?.version, payload?.app?.version];
+  return values.find((value) => typeof value === 'string' && value.trim())?.trim() || null;
+}
+
+async function fetchServerInfo(url) {
+  return fetch(url, {
+    headers: { Accept: 'application/json' },
+    credentials: 'omit',
+    signal: AbortSignal.timeout(5000),
+  });
+}
+
+async function checkServer(url, log = () => {}) {
+  const startedAt = Date.now();
+  log('GET ' + url + '/health');
+  try {
+    const response = await fetchServerInfo(url + '/health');
+    log('HTTP ' + response.status + ' in ' + (Date.now() - startedAt) + ' ms');
+    if (!response.ok) {
+      return { status: 'offline', message: 'The server returned HTTP ' + response.status + '. Check the server URL and try again.' };
+    }
+
+    let serverVersion = extractServerVersion(await response.json().catch(() => null));
+    if (!serverVersion) {
+      log('Looking up the server version at /about');
+      try {
+        const about = await fetchServerInfo(url + '/about');
+        if (about.ok) serverVersion = extractServerVersion(await about.json().catch(() => null));
+        else log('/about returned HTTP ' + about.status);
+      } catch {
+        log('The server version could not be retrieved.');
+      }
+    }
+    return { status: 'online', version: serverVersion };
+  } catch (error) {
+    log(error.name === 'TimeoutError' ? 'The connection timed out.' : 'The connection failed.');
+    return { status: 'offline', message: 'Check the server URL and your connection, then try again.' };
+  }
+}
+
+const serverLabels = {
+  checking: { text: 'Checking', type: 'gray' },
+  online: { text: 'Online', type: 'green', icon: CheckmarkFilled },
+  offline: { text: 'Offline', type: 'red', icon: ErrorFilled },
+};
+
 const Login = ({ onLogin, oidcError }) => {
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(() => localStorage.getItem('remembered_email') || '');
+  const [rememberEmail, setRememberEmail] = useState(() => Boolean(localStorage.getItem('remembered_email')));
   const [password, setPassword] = useState('');
-  const [rememberEmail, setRememberEmail] = useState(false);
-  
-  // Validation state
   const [emailTouched, setEmailTouched] = useState(false);
   const [passwordTouched, setPasswordTouched] = useState(false);
-  const [emailError, setEmailError] = useState('');
-  const [passwordError, setPasswordError] = useState('');
-
   const [isLoggingIn, setIsLoggingIn] = useState(false);
-  const [showServerConfig, setShowServerConfig] = useState(false);
-  const [tempServerUrl, setTempServerUrl] = useState('http://localhost:8080');
-  const [lastTestedUrl, setLastTestedUrl] = useState('');
-  const [lastTestPassed, setLastTestPassed] = useState(false);
-  const [connectionLogs, setConnectionLogs] = useState([]);
+  const [oidcStatus, setOidcStatus] = useState('idle');
   const [error, setError] = useState('');
-  const [isOidcLoading, setIsOidcLoading] = useState(false);
 
-  useEffect(() => {
-    if (oidcError) {
-      setError(oidcError.message)
-      setIsOidcLoading(false)
-    }
-  }, [oidcError])
+  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [tempServerUrl, setTempServerUrl] = useState(defaultServerUrl);
+  const [activeResult, setActiveResult] = useState(null);
+  const [testResult, setTestResult] = useState(null);
+  const [connectionLogs, setConnectionLogs] = useState([]);
+  const activeRequest = useRef(0);
+  const testRequest = useRef(0);
 
-  // Server status
-  const [serverStatus, setServerStatus] = useState('checking'); // 'checking', 'online', 'offline'
-  const [isCheckingServer, setIsCheckingServer] = useState(false);
-  const [serverVersion, setServerVersion] = useState(null);
-
-  const { setAuth } = useAuthStore();
-  const serverUrl = useConfigStore((state) => state.serverUrl);
+  const setAuth = useAuthStore((state) => state.setAuth);
+  const theme = useThemeStore((state) => state.theme);
+  const toggleTheme = useThemeStore((state) => state.toggleTheme);
+  const serverUrl = useConfigStore((state) => state.serverUrl) || defaultServerUrl;
   const setServerUrl = useConfigStore((state) => state.setServerUrl);
   const setConnectionStatus = useConfigStore((state) => state.setConnectionStatus);
 
-  // Load remembered email on mount
   useEffect(() => {
-    const rememberedEmail = localStorage.getItem('remembered_email');
-    if (rememberedEmail) {
-      setUsername(rememberedEmail);
-      setRememberEmail(true);
+    if (oidcError) {
+      setError(oidcError.message);
+      setOidcStatus('idle');
     }
-  }, []);
+  }, [oidcError]);
+
+  const checkActiveServer = useCallback(async () => {
+    const request = ++activeRequest.current;
+    setActiveResult({ url: serverUrl, status: 'checking' });
+    const validationError = serverUrlError(serverUrl);
+    const result = validationError ? { status: 'offline' } : await checkServer(serverUrl);
+    if (activeRequest.current !== request) return;
+    setActiveResult({ url: serverUrl, ...result });
+    setConnectionStatus(result.status === 'online' ? 'connected' : 'failed');
+  }, [serverUrl, setConnectionStatus]);
 
   useEffect(() => {
-    const savedUrl = serverUrl || 'http://localhost:8080';
-    setTempServerUrl(savedUrl);
-    apiClient.setBaseURL(savedUrl);
-    checkServerStatus(savedUrl);
-  }, [serverUrl]);
+    apiClient.setBaseURL(serverUrl);
+    checkActiveServer();
+    return () => { activeRequest.current++; };
+  }, [serverUrl, checkActiveServer]);
 
-  const formatLogTimestamp = () => new Date().toLocaleTimeString('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false
-  });
+  const normalizedDraft = normalizeServerUrl(tempServerUrl);
+  const currentServer = activeResult?.url === serverUrl ? activeResult : { status: 'checking' };
+  const serverBadge = serverLabels[currentServer.status];
+  const isTestingServer = testResult?.status === 'checking';
+  const canSaveServer = testResult?.status === 'online' && testResult.url === normalizedDraft;
+  const emailValidation = validateEmail(username.trim());
+  const isOpeningBrowser = oidcStatus === 'opening';
+  const isSigningIn = isLoggingIn || isOpeningBrowser;
 
-  const appendConnectionLog = (line) => {
-    const timestamp = formatLogTimestamp();
-    setConnectionLogs((previous) => {
-      const next = [...previous, `[${timestamp}] ${line}`];
-      return next.length > 200 ? next.slice(next.length - 200) : next;
-    });
-  };
-
-  const normalizeServerUrl = (value) => value.trim().replace(/\/+$/, '');
-
-  const extractServerVersion = (payload) => {
-    const candidates = [
-      payload?.version,
-      payload?.backend?.version,
-      payload?.app?.version
-    ];
-
-    for (const candidate of candidates) {
-      if (typeof candidate === 'string' && candidate.trim()) {
-        return candidate.trim();
-      }
-    }
-
-    return null;
-  };
-
-  const validateServerUrlInput = (value) => {
-    const normalizedUrl = normalizeServerUrl(value);
-    if (!normalizedUrl) {
-      return { valid: false, error: 'Server URL cannot be empty' };
-    }
-
-    try {
-      const urlObj = new URL(normalizedUrl);
-      if (!['http:', 'https:'].includes(urlObj.protocol)) {
-        return { valid: false, error: 'Server URL must use HTTP or HTTPS protocol' };
-      }
-    } catch (_err) {
-      return {
-        valid: false,
-        error: 'Invalid URL format. Please enter a valid URL (e.g., http://localhost:8080)'
-      };
-    }
-
-    return { valid: true, url: normalizedUrl };
-  };
-
-  const runServerHealthCheck = async (url, { withLogs = false } = {}) => {
-    const healthUrl = `${url}/health`;
-    const aboutUrl = `${url}/about`;
-    const startedAt = Date.now();
-
-    if (withLogs) {
-      appendConnectionLog(`Testing connectivity: GET ${healthUrl}`);
-    }
-
-    try {
-      const response = await fetch(healthUrl, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        mode: 'cors',
-        credentials: 'omit',
-        signal: AbortSignal.timeout(5000)
-      });
-
-      const latency = Date.now() - startedAt;
-      if (withLogs) {
-        appendConnectionLog(`Received HTTP ${response.status} in ${latency} ms`);
-      }
-
-      if (!response.ok) {
-        return {
-          ok: false,
-          message: `Server returned status ${response.status}. Please check the URL.`
-        };
-      }
-
-      let payload = {};
-      try {
-        payload = await response.json();
-      } catch (_err) {
-        payload = {};
-      }
-
-      let resolvedVersion = extractServerVersion(payload);
-
-      if (!resolvedVersion) {
-        if (withLogs) {
-          appendConnectionLog(`No version in /health payload. Trying ${aboutUrl}`);
-        }
-
-        try {
-          const aboutResponse = await fetch(aboutUrl, {
-            method: 'GET',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json'
-            },
-            mode: 'cors',
-            credentials: 'omit',
-            signal: AbortSignal.timeout(5000)
-          });
-
-          if (aboutResponse.ok) {
-            const aboutPayload = await aboutResponse.json().catch(() => ({}));
-            resolvedVersion = extractServerVersion(aboutPayload);
-            if (withLogs) {
-              appendConnectionLog(`Version lookup from /about: ${resolvedVersion || 'Unavailable'}`);
-            }
-          } else if (withLogs) {
-            appendConnectionLog(`/about returned HTTP ${aboutResponse.status}`);
-          }
-        } catch (aboutErr) {
-          if (withLogs) {
-            appendConnectionLog(`Version lookup from /about failed: ${aboutErr.message}`);
-          }
-        }
-      }
-
-      if (withLogs) {
-        appendConnectionLog(`Connection test passed. Reported version: ${resolvedVersion || 'Unavailable'}`);
-      }
-
-      return {
-        ok: true,
-        payload,
-        version: resolvedVersion
-      };
-    } catch (err) {
-      if (withLogs) {
-        appendConnectionLog(`Connection test failed: ${err.message}`);
-      }
-      return {
-        ok: false,
-        message: `Cannot reach server at ${url}. Please verify the URL and ensure the server is running.`
-      };
-    }
-  };
-
-  const checkServerStatus = async (url) => {
-    const validation = validateServerUrlInput(url);
-    if (!validation.valid) {
-      setServerStatus('offline');
-      setServerVersion(null);
-      return;
-    }
-
-    setIsCheckingServer(true);
-    setServerStatus('checking');
-
-    try {
-      const result = await runServerHealthCheck(validation.url);
-      if (result.ok) {
-        setServerStatus('online');
-        setServerVersion(result.version || null);
-        setConnectionStatus('connected');
-      } else {
-        setServerStatus('offline');
-        setServerVersion(null);
-        setConnectionStatus('failed');
-      }
-    } catch (err) {
-      console.error('Server health check failed:', err);
-      setServerStatus('offline');
-      setServerVersion(null);
-      setConnectionStatus('failed');
-    } finally {
-      setIsCheckingServer(false);
-    }
-  };
-
-  // Validate email on change/blur
-  const validateEmailField = (value) => {
-    if (!emailTouched) return;
-    const result = validateEmail(value);
-    setEmailError(result.valid ? '' : result.error);
-  };
-
-  // Validate password on change/blur
-  const validatePasswordField = (value) => {
-    if (!passwordTouched) return;
-    if (!value || value.length === 0) {
-      setPasswordError('Password is required');
-    } else {
-      setPasswordError('');
-    }
-  };
-
-  // Handle email change
-  const handleEmailChange = (e) => {
-    const value = e.target.value;
-    setUsername(value);
-    if (emailTouched) {
-      validateEmailField(value);
-    }
-  };
-
-  // Handle password change
-  const handlePasswordChange = (e) => {
-    const value = e.target.value;
-    setPassword(value);
-    if (passwordTouched) {
-      validatePasswordField(value);
-    }
-  };
-
-  // Check if form is valid
-  const isFormValid = useMemo(() => {
-    const emailValid = validateEmail(username).valid;
-    const passwordValid = password.length > 0;
-    return emailValid && passwordValid && !isLoggingIn;
-  }, [username, password, isLoggingIn]);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    
-    // Mark fields as touched
+  const handleSubmit = async (event) => {
+    event.preventDefault();
     setEmailTouched(true);
     setPasswordTouched(true);
-    
-    // Validate all fields
-    const emailValidation = validateEmail(username);
-    const passwordValid = password.length > 0;
-    
-    setEmailError(emailValidation.valid ? '' : emailValidation.error);
-    setPasswordError(passwordValid ? '' : 'Password is required');
-    
-    if (!emailValidation.valid || !passwordValid) {
-      return;
-    }
-    
+    if (!emailValidation.valid || !password || isSigningIn) return;
+
     setError('');
     setIsLoggingIn(true);
-
     try {
-      // Call real backend API
-      const response = await authService.login(username, password);
-
-      // Store auth in Zustand store
+      const email = username.trim();
+      const response = await authService.login(email, password);
       setAuth(response.user, response.token);
 
-      // Persist auth to localStorage so App.jsx can read role/email on re-render
+      const roles = response.user.roles || [];
       localStorage.setItem('auth_token', response.token);
-      const allRoles = response.user.roles || [];
-      const primaryRole = getPrimaryRole(allRoles);
-      localStorage.setItem('user_role', primaryRole);
-      localStorage.setItem('user_roles', JSON.stringify(allRoles));
+      localStorage.setItem('user_role', getPrimaryRole(roles));
+      localStorage.setItem('user_roles', JSON.stringify(roles));
       localStorage.setItem('user_email', response.user.email);
+      if (rememberEmail) localStorage.setItem('remembered_email', email);
+      else localStorage.removeItem('remembered_email');
 
-      // Handle remember email
-      if (rememberEmail) {
-        localStorage.setItem('remembered_email', username);
-      } else {
-        localStorage.removeItem('remembered_email');
-      }
-
-      // Notify parent component
       onLogin(true);
-
-    } catch (err) {
-      console.error('Login error:', err);
-      setError(err.message || 'Login failed. Please check your credentials and try again.');
+    } catch (problem) {
+      setError(problem.message || 'Check your email and password, then try again.');
     } finally {
       setIsLoggingIn(false);
     }
   };
 
   const handleOidcLogin = async () => {
-    setIsOidcLoading(true);
+    if (isSigningIn) return;
+    setError('');
+    setOidcStatus('opening');
     try {
+      if (!window.electron?.auth?.startOidcServer || !window.electron?.shell?.openExternal) {
+        throw new Error('IBM w3id sign-in is available in the desktop app.');
+      }
       const { state } = await window.electron.auth.startOidcServer();
       const url = await authService.getOidcLoginUrl(state);
-      openExternalLink(url);
-    } catch (err) {
-      setError(err.message || 'Login with IBM w3id failed. Please try again.');
-      setIsOidcLoading(false);
+      await window.electron.shell.openExternal(url);
+      setOidcStatus((status) => status === 'opening' ? 'waiting' : status);
+    } catch (problem) {
+      setError(problem.message || 'IBM w3id sign-in failed. Try opening the browser again.');
+      setOidcStatus('idle');
     }
   };
 
-  const openServerConfigModal = () => {
-    const savedUrl = serverUrl || 'http://localhost:8080';
-    setTempServerUrl(savedUrl);
-    setLastTestedUrl('');
-    setLastTestPassed(false);
-    setConnectionLogs([`[${formatLogTimestamp()}] Opened server configuration dialog.`]);
-    setError('');
+  const resetServerTest = () => {
+    testRequest.current++;
+    setTestResult(null);
+    setConnectionLogs([]);
+  };
+
+  const openServerConfig = () => {
+    resetServerTest();
+    setTempServerUrl(serverUrl);
     setShowServerConfig(true);
   };
 
-  const closeServerConfigModal = () => {
+  const closeServerConfig = () => {
+    resetServerTest();
     setShowServerConfig(false);
-    setTempServerUrl(serverUrl || 'http://localhost:8080');
-    setLastTestedUrl('');
-    setLastTestPassed(false);
+  };
+
+  const handleTestServer = async () => {
+    const request = ++testRequest.current;
+    const url = normalizedDraft;
+    const validationError = serverUrlError(url);
     setConnectionLogs([]);
-    setError('');
-  };
-
-  const handleTestServerConnection = async () => {
-    const validation = validateServerUrlInput(tempServerUrl);
-    if (!validation.valid) {
-      setLastTestPassed(false);
-      setLastTestedUrl('');
-      setError(validation.error);
-      appendConnectionLog(`Validation error: ${validation.error}`);
+    if (validationError) {
+      setTestResult({ url, status: 'invalid', message: validationError });
       return;
     }
 
-    setError('');
-    setLastTestPassed(false);
-    setLastTestedUrl(validation.url);
-    setIsCheckingServer(true);
-
-    appendConnectionLog(`Running test for ${validation.url}`);
-    const result = await runServerHealthCheck(validation.url, { withLogs: true });
-
-    if (result.ok) {
-      setLastTestPassed(true);
-      setServerStatus('online');
-      setServerVersion(result.version || null);
-      setConnectionStatus('connected');
-      appendConnectionLog('Test finished successfully.');
-    } else {
-      setLastTestPassed(false);
-      setServerStatus('offline');
-      setServerVersion(null);
-      setConnectionStatus('failed');
-      setError(result.message);
-      appendConnectionLog('Test finished with errors.');
-    }
-
-    setIsCheckingServer(false);
+    setTestResult({ url, status: 'checking' });
+    const result = await checkServer(url, (line) => {
+      if (request === testRequest.current) setConnectionLogs((previous) => [...previous, line]);
+    });
+    if (request === testRequest.current) setTestResult({ url, ...result });
   };
 
-  const handleSaveServerUrl = () => {
-    const validation = validateServerUrlInput(tempServerUrl);
-    if (!validation.valid) {
-      setError(validation.error);
-      appendConnectionLog(`Save blocked: ${validation.error}`);
-      return;
+  const handleSaveServer = () => {
+    if (!canSaveServer) return;
+    if (normalizedDraft === serverUrl) checkActiveServer();
+    else {
+      apiClient.setBaseURL(normalizedDraft);
+      setServerUrl(normalizedDraft);
     }
-
-    if (!lastTestPassed || lastTestedUrl !== validation.url) {
-      const validationMessage = 'Run Test Connection successfully before saving this server URL.';
-      setError(validationMessage);
-      appendConnectionLog(`Save blocked: ${validationMessage}`);
-      return;
-    }
-
-    setServerUrl(validation.url);
-    setConnectionStatus('connected');
-    apiClient.setBaseURL(validation.url);
-    setServerStatus('online');
-    appendConnectionLog(`Saved server URL: ${validation.url}`);
-    setShowServerConfig(false);
-    setError('');
+    closeServerConfig();
   };
 
-  // Function to open links in external browser
-  const openExternalLink = (url) => {
-    if (window.electron?.shell) {
-      window.electron.shell.openExternal(url);
-    } else {
-      // Fallback for development
-      window.open(url, '_blank', 'noopener,noreferrer');
+  const openResource = (event) => {
+    if (window.electron?.shell?.openExternal) {
+      event.preventDefault();
+      window.electron.shell.openExternal(event.currentTarget.href).catch(() => {
+        setError('Could not open the link in your browser.');
+      });
     }
   };
 
   return (
-    <Theme theme="g100">
-      <DesktopTitleBar
-        zIndex={9999}
-        showConnectionStatus
-      />
-
+    <Theme theme={theme} className="login-theme">
+      <DesktopTitleBar zIndex={9999} />
       <div className="login-page">
-        {/* Left Section - Login Card */}
-        <div className="login-page__left">
-          <div className="login-page__left-content">
-            {/* Logo/Icon */}
-            <div className="login-logo">
-              <HyperProtectIcon size={48} />
-            </div>
-
-            <PageHeader
-              title="Log in to IBM Confidential Computing Contract UI"
-              description="Don’t have an account? Contact your system administrator."
-              className="app-page__header--flush"
-            />
-
-            {/* Login Card */}
-            <Tile className="login-card">
-              {isLoggingIn ? (
-                <div className="login-loading">
-                  <LoadingState variant="connection" description="Signing in to the backend…" />
-                </div>
-              ) : (
-                <Form onSubmit={handleSubmit}>
-                  {error && !showServerConfig && (
-                    <div className="login-form-group">
-                      <InlineNotification
-                        kind="error"
-                        title="Login Failed"
-                        subtitle={error}
-                        hideCloseButton={false}
-                        onCloseButtonClick={() => setError('')}
-                      />
-                    </div>
-                  )}
-
-                  <div className="login-form-group">
-                    <TextInput
-                      id="login-username"
-                      labelText="Email *"
-                      placeholder="username@example.com"
-                      value={username}
-                      onChange={handleEmailChange}
-                      onBlur={() => {
-                        setEmailTouched(true);
-                        validateEmailField(username);
-                      }}
-                      invalid={emailTouched && !!emailError}
-                      invalidText={emailError}
-                      helperText={!emailError && !emailTouched ? "Enter your corporate email address" : undefined}
-                      required
-                      autoComplete="email"
-                    />
-                  </div>
-
-                  <div className="login-form-group">
-                    <PasswordInput
-                      id="login-password"
-                      labelText="Password *"
-                      placeholder="Enter your password"
-                      value={password}
-                      onChange={handlePasswordChange}
-                      onBlur={() => {
-                        setPasswordTouched(true);
-                        validatePasswordField(password);
-                      }}
-                      invalid={passwordTouched && !!passwordError}
-                      invalidText={passwordError}
-                      required
-                      autoComplete="current-password"
-                    />
-                  </div>
-
-                  <div className="login-form-group login-form-group--spacious">
-                    <Checkbox
-                      id="remember-email"
-                      labelText="Remember email"
-                      checked={rememberEmail}
-                      onChange={(e) => setRememberEmail(e.target.checked)}
-                    />
-                  </div>
-
-                  <Button
-                    type="submit"
-                    size="lg"
-                    className="login-submit-button"
-                    disabled={!isFormValid}
-                  >
-                    Continue
-                  </Button>
-
-                  <Button
-                    type="button"
-                    kind="primary"
-                    size="lg"
-                    className="login-submit-button"
-                    onClick={handleOidcLogin}
-                    disabled={isOidcLoading}
-                  >
-                    W3 SIGN IN
-                  </Button>
-
-                  <div className="login-help-text">
-                    <span>
-                      Forgot password? Contact system administrator
-                    </span>
-                  </div>
-                </Form>
-              )}
-            </Tile>
-
-            {/* Server Configuration Card */}
-            <Tile className="login-server-card">
-              <div className="login-server-card__header">
-                <div className="login-server-card__details">
-                  <div className="login-server-card__status-row">
-                    <span className="login-server-card__label">
-                      Server Configuration
-                    </span>
-                    <div className="login-server-card__tag">
-                      {isCheckingServer ? (
-                        <Tag type="gray" size="sm">Checking...</Tag>
-                      ) : serverStatus === 'online' ? (
-                        <Tag type="green" size="sm" renderIcon={CheckmarkFilled}>Online</Tag>
-                      ) : serverStatus === 'offline' ? (
-                        <Tag type="red" size="sm" renderIcon={ErrorFilled}>Offline</Tag>
-                      ) : null}
-                    </div>
-                  </div>
-                  <div className="login-server-card__url">
-                    {tempServerUrl}
-                  </div>
-                  {serverVersion && (
-                    <div className="login-server-card__version">
-                      Version: {serverVersion}
-                    </div>
-                  )}
-                </div>
-                <div className="login-server-card__actions">
-                  <Button
-                    kind="ghost"
-                    size="sm"
-                    renderIcon={Renew}
-                    onClick={() => checkServerStatus(tempServerUrl)}
-                    disabled={isCheckingServer}
-                    iconDescription="Refresh status"
-                    hasIconOnly
-                  />
-                  <Button
-                    kind="ghost"
-                    size="sm"
-                    renderIcon={Settings}
-                    onClick={openServerConfigModal}
-                  >
-                    Change
-                  </Button>
-                </div>
+        <main className="login-sign-in" aria-labelledby="login-title">
+          <div className="login-sign-in__content">
+            <header className="login-sign-in__header">
+              <img src={hyperProtectLogo} alt="" width={48} height={48} />
+              <div>
+                <h1 id="login-title">Sign in</h1>
+                <p>IBM Confidential Computing</p>
               </div>
-            </Tile>
-          </div>
+            </header>
 
-          <Modal
-            open={showServerConfig}
-            modalHeading="Server Configuration"
-            primaryButtonText="Save"
-            secondaryButtonText="Cancel"
-            onRequestSubmit={handleSaveServerUrl}
-            onRequestClose={closeServerConfigModal}
-            onSecondarySubmit={closeServerConfigModal}
-            primaryButtonDisabled={
-              isCheckingServer ||
-              !lastTestPassed ||
-              normalizeServerUrl(tempServerUrl) !== lastTestedUrl
-            }
-            size="md"
-          >
-            <div className="login-server-modal">
+            <Form className="login-form" onSubmit={handleSubmit} noValidate aria-busy={isSigningIn}>
               {error && (
-                <div className="login-form-group">
-                  <InlineNotification
-                    kind="error"
-                    title="Configuration Error"
-                    subtitle={error}
-                    hideCloseButton={false}
-                    onCloseButtonClick={() => setError('')}
-                    lowContrast
-                  />
-                </div>
+                <InlineNotification
+                  kind="error"
+                  title="Sign-in failed"
+                  subtitle={error}
+                  onCloseButtonClick={() => setError('')}
+                />
               )}
+              <TextInput
+                id="login-username"
+                labelText="Email"
+                placeholder="name@example.com"
+                type="email"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                onBlur={() => setEmailTouched(true)}
+                invalid={emailTouched && !emailValidation.valid}
+                invalidText={emailValidation.error}
+                disabled={isSigningIn}
+                required
+                autoComplete="username"
+              />
+              <PasswordInput
+                id="login-password"
+                labelText="Password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                onBlur={() => setPasswordTouched(true)}
+                invalid={passwordTouched && !password}
+                invalidText="Enter your password."
+                disabled={isSigningIn}
+                required
+                autoComplete="current-password"
+              />
+              <Checkbox
+                id="remember-email"
+                labelText="Remember email"
+                checked={rememberEmail}
+                onChange={(event) => setRememberEmail(event.target.checked)}
+                disabled={isSigningIn}
+              />
+              <div className="login-form__actions">
+                <Button
+                  type="submit"
+                  size="md"
+                  renderIcon={isLoggingIn ? undefined : ArrowRight}
+                  disabled={isSigningIn}
+                >
+                  {isLoggingIn ? 'Signing in…' : 'Sign in'}
+                </Button>
+                <Button
+                  kind="tertiary"
+                  size="md"
+                  type="button"
+                  renderIcon={Launch}
+                  onClick={handleOidcLogin}
+                  disabled={isSigningIn}
+                >
+                  {isOpeningBrowser ? 'Opening browser…' : oidcStatus === 'waiting' ? 'Open IBM w3id again' : 'Sign in with IBM w3id'}
+                </Button>
+              </div>
+              {oidcStatus === 'waiting' && (
+                <p className="login-form__status" role="status">Complete sign-in in your browser, then return to the app.</p>
+              )}
+              <p className="login-form__help">For sign-in help, contact your administrator.</p>
+            </Form>
 
-              <div className="login-form-group">
-                <TextInput
-                  id="server-url"
-                  labelText="Server URL"
-                  placeholder="http://localhost:8080"
-                  value={tempServerUrl}
-                  onChange={(e) => {
-                    setTempServerUrl(e.target.value);
-                    setLastTestPassed(false);
-                  }}
-                  helperText="Enter the backend API server URL"
+            <section className="login-server" aria-labelledby="login-active-server">
+              <div className="login-server__details">
+                <div className="login-server__heading">
+                  <h2 id="login-active-server">Server</h2>
+                  <div role="status">
+                    <Tag size="sm" type={serverBadge.type} renderIcon={serverBadge.icon}>{serverBadge.text}</Tag>
+                  </div>
+                </div>
+                <p className="login-server__address">{serverUrl}</p>
+                {currentServer.version && <p className="login-server__version">Backend v{currentServer.version}</p>}
+              </div>
+              <div className="login-server__actions">
+                <Button kind="ghost" size="sm" onClick={openServerConfig}>
+                  Change server
+                </Button>
+                <Button
+                  kind="ghost"
+                  size="sm"
+                  hasIconOnly
+                  iconDescription="Check server connection"
+                  renderIcon={Renew}
+                  disabled={currentServer.status === 'checking'}
+                  onClick={checkActiveServer}
                 />
               </div>
-
-              <div className="login-server-modal__actions">
-                <Button
-                  kind="secondary"
-                  size="sm"
-                  onClick={handleTestServerConnection}
-                  disabled={isCheckingServer || !tempServerUrl.trim()}
-                >
-                  {isCheckingServer ? 'Testing...' : 'Test Connection'}
-                </Button>
-                {lastTestPassed && (
-                  <Tag type="green" size="sm" renderIcon={CheckmarkFilled}>
-                    Test Passed
-                  </Tag>
-                )}
-              </div>
-
-              <div className="login-server-terminal" role="log" aria-live="polite">
-                <div className="login-server-terminal__header">Connection Test Log</div>
-                <pre className="login-server-terminal__content">
-                  {connectionLogs.length > 0 ? connectionLogs.join('\n') : 'No logs yet. Run a connection test.'}
-                </pre>
-              </div>
-            </div>
-          </Modal>
-
-          {/* Footer */}
-          <footer className="login-footer">
-            Powered by IBM Confidential Computing
-          </footer>
-        </div>
-
-        {/* Right Section - Information Panel */}
-        <div className="login-page__right">
-          <div className="login-page__right-content">
-            {/* Main Heading */}
-            <h2 className="login-right-title">
-              IBM Confidential Computing Contract UI
-            </h2>
-
-            <p className="login-right-powered-by">
-              Powered by IBM Confidential Computing Team
-            </p>
-
-            <p className="login-right-description">
-              A collaborative desktop application for building secure, auditable contracts for confidential computing workloads with multi-party collaboration and cryptographic verification.
-            </p>
-
-            {/* Features */}
-            <div className="login-feature-list">
-              <div className="login-feature-item">
-                <HyperProtectIcon size={24} className="login-feature-icon" />
-                <div>
-                  <h4 className="login-feature-title">
-                    Multi-Persona Workflow
-                  </h4>
-                  <p className="login-feature-description">
-                    Six distinct roles (Admin, Solution Provider, Data Owner, Auditor, Environment Operator, Viewer) ensure proper separation of duties and secure collaboration.
-                  </p>
-                  <a
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      openExternalLink('https://github.com/ibm-hyper-protect/contract-api#multi-persona-workflow');
-                    }}
-                    className="login-inline-link"
-                  >
-                    Learn more →
-                  </a>
-                </div>
-              </div>
-
-              <div className="login-feature-item">
-                <Document size={24} className="login-feature-icon" />
-                <div>
-                  <h4 className="login-feature-title">
-                    Cryptographic Security
-                  </h4>
-                  <p className="login-feature-description">
-                    RSA-4096 key pairs, AES-256-GCM encryption, and SHA-256 hashing protect sensitive workload configurations and environment data throughout the build process.
-                  </p>
-                  <a
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      openExternalLink('https://github.com/ibm-hyper-protect/contract-api#cryptographic-security');
-                    }}
-                    className="login-inline-link"
-                  >
-                    Learn more →
-                  </a>
-                </div>
-              </div>
-
-              <div className="login-feature-item login-feature-item--last">
-                <WarningAlt size={24} className="login-feature-icon" />
-                <div>
-                  <h4 className="login-feature-title">
-                    Immutable Audit Trail
-                  </h4>
-                  <p className="login-feature-description">
-                    Every action is cryptographically signed and chained with SHA-256 hashes, creating a tamper-proof, verifiable record of all contract modifications.
-                  </p>
-                  <a
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      openExternalLink('https://github.com/ibm-hyper-protect/contract-api#audit-trail');
-                    }}
-                    className="login-inline-link"
-                  >
-                    Learn more →
-                  </a>
-                </div>
-              </div>
-            </div>
-
-            {/* Version and Links */}
-            <div className="login-info-card">
-              <div className="login-info-card__version">
-                <strong className="login-info-card__version-label">Version:</strong> 1.0.0-beta
-              </div>
-
-              <div className="login-info-card__links">
-                <a
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    openExternalLink('https://github.com/ibm-hyper-protect/contract-api/blob/main/README.md');
-                  }}
-                  className="login-link"
-                >
-                  <Document size={16} />
-                  Documentation
-                </a>
-
-                <a
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    openExternalLink('https://github.com/ibm-hyper-protect/contract-api/issues');
-                  }}
-                  className="login-link"
-                >
-                  <WarningAlt size={16} />
-                  Report Issues
-                </a>
-
-                <a
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    openExternalLink('https://github.com/ibm-hyper-protect/contract-api');
-                  }}
-                  className="login-link"
-                >
-                  <LogoGithub size={16} />
-                  GitHub Repository
-                </a>
-              </div>
-            </div>
-
-            {/* Additional Info */}
-            <div className="login-dev-note">
-              <strong className="login-dev-note__label">Note:</strong> This is a development build.
-              For production deployment, ensure all security configurations are properly set and reviewed by your security team.
-            </div>
+            </section>
           </div>
-        </div>
+        </main>
+
+        <footer className="login-footer">
+          <div className="login-links">
+            <Link href={repositoryUrl + '/blob/main/README.md'} target="_blank" rel="noreferrer" onClick={openResource}>
+              Documentation
+            </Link>
+            <Link href={repositoryUrl + '/issues'} target="_blank" rel="noreferrer" onClick={openResource}>
+              Report an issue
+            </Link>
+          </div>
+          <div className="login-footer__settings">
+            <span>v{version}</span>
+            <Button
+              kind="ghost"
+              size="sm"
+              renderIcon={theme === 'white' ? Asleep : Light}
+              onClick={toggleTheme}
+            >
+              {theme === 'white' ? 'Dark mode' : 'Light mode'}
+            </Button>
+          </div>
+        </footer>
+
+        <Modal
+          open={showServerConfig}
+          modalHeading="Change server"
+          primaryButtonText="Save server"
+          secondaryButtonText="Cancel"
+          onRequestSubmit={handleSaveServer}
+          onRequestClose={closeServerConfig}
+          onSecondarySubmit={closeServerConfig}
+          primaryButtonDisabled={!canSaveServer}
+          selectorPrimaryFocus="#server-url"
+          size="sm"
+        >
+          <div className="login-server-modal">
+            <TextInput
+              id="server-url"
+              labelText="Server URL"
+              placeholder={defaultServerUrl}
+              value={tempServerUrl}
+              invalid={testResult?.status === 'invalid'}
+              invalidText={testResult?.message}
+              onChange={(event) => {
+                setTempServerUrl(event.target.value);
+                resetServerTest();
+              }}
+              helperText="Test the connection to this address before saving."
+            />
+            <div className="login-server-modal__actions">
+              <Button kind="tertiary" size="sm" onClick={handleTestServer} disabled={isTestingServer || !normalizedDraft}>
+                Test connection
+              </Button>
+              {isTestingServer && <InlineLoading description="Testing connection…" />}
+              {canSaveServer && <Tag type="green" size="sm" renderIcon={CheckmarkFilled}>Connection verified</Tag>}
+            </div>
+            {testResult?.status === 'offline' && (
+              <InlineNotification kind="error" title="Connection failed" subtitle={testResult.message} hideCloseButton />
+            )}
+            {connectionLogs.length > 0 && (
+              <details className="login-server-modal__details">
+                <summary>Connection details</summary>
+                <pre>{connectionLogs.join('\n')}</pre>
+              </details>
+            )}
+          </div>
+        </Modal>
       </div>
     </Theme>
   );
